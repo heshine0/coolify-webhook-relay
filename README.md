@@ -1,13 +1,13 @@
 # coolify-webhook-relay
 
-腾讯云 SCF 云函数，接收 [Coolify](https://coolify.io/) webhook 通知，格式化后转发到钉钉和飞书自定义机器人。
+腾讯云 SCF 云函数，接收 [Coolify](https://coolify.io/) webhook 通知，格式化后转发到钉钉、飞书和企业微信自定义机器人。
 
 ## 功能
 
 - **19 种 Coolify 事件全覆盖**：部署、备份、计划任务、Docker 清理、服务器监控、容器、Traefik
-- **双平台推送**：钉钉 Markdown 消息 + 飞书 Interactive Card v1
+- **三平台推送**：钉钉 Markdown 消息 + 飞书 Interactive Card v1 + 企业微信 Markdown
 - **IP 白名单**：来源 IP 验证，支持精确 IP 和 CIDR 格式
-- **加签安全**：钉钉/飞书 HMAC-SHA256 签名（两套不同算法）
+- **加签安全**：钉钉/飞书 HMAC-SHA256 签名（企业微信通过 URL key 验证）
 - **独立容错**：一个平台发送失败不影响另一个，始终返回 200 给 Coolify
 
 ## 架构
@@ -17,11 +17,13 @@ Coolify → SCF HTTP Trigger → index.py
                                 ├── IP 白名单验证
                                 ├── formatter.py（消息格式化）
                                 │     ├── 钉钉 Markdown
-                                │     └── 飞书 Interactive Card
+                                │     ├── 飞书 Interactive Card
+                                │     └── 企业微信 Markdown
                                 ├── sign.py（签名）
-                                └── sender.py（HTTP 发送）
+                                └── sender.py / sender_wecom.py（HTTP 发送）
                                       ├── 钉钉机器人
-                                      └── 飞书机器人
+                                      ├── 飞书机器人
+                                      └── 企业微信机器人
 ```
 
 ## 环境变量
@@ -32,6 +34,7 @@ Coolify → SCF HTTP Trigger → index.py
 | `DINGTALK_SECRET` | 否 | 钉钉机器人加签密钥 |
 | `FEISHU_WEBHOOK_URL` | 否 | 飞书机器人 webhook URL |
 | `FEISHU_SECRET` | 否 | 飞书机器人加签密钥 |
+| `WECOM_WEBHOOK_URL` | 否 | 企业微信机器人 webhook URL（含 key 参数） |
 | `ALLOWED_IPS` | 否 | 允许的客户端 IP，逗号分隔，支持 CIDR |
 
 > 不为某个平台配置 webhook URL 时，该平台的推送会被跳过。
@@ -41,7 +44,7 @@ Coolify → SCF HTTP Trigger → index.py
 ### 前提
 
 1. 安装 [tccli](https://cloud.tencent.com/document/product/440/34011) 并配置凭证
-2. 钉钉/飞书群中创建自定义机器人，获取 webhook URL 和 secret
+2. 钉钉/飞书/企业微信群中创建自定义机器人，获取 webhook URL 和 secret
 
 ### 一键部署
 
@@ -51,6 +54,7 @@ export DINGTALK_WEBHOOK_URL="https://oapi.dingtalk.com/robot/send?access_token=x
 export DINGTALK_SECRET="xxx"
 export FEISHU_WEBHOOK_URL="https://open.feishu.cn/open-apis/bot/v2/hook/xxx"
 export FEISHU_SECRET="xxx"
+export WECOM_WEBHOOK_URL="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx"
 export ALLOWED_IPS="1.2.3.4,10.0.0.0/8"
 
 # 部署
@@ -138,8 +142,9 @@ tccli scf CreateTrigger \
 coolify-webhook-relay/
 ├── index.py           # SCF 入口 + IP 白名单验证
 ├── sign.py            # 钉钉/飞书签名算法
-├── formatter.py       # 事件消息格式化
-├── sender.py          # HTTP 发送器
+├── formatter.py       # 事件消息格式化（钉钉/飞书/企业微信）
+├── sender.py          # 钉钉/飞书 HTTP 发送器
+├── sender_wecom.py   # 企业微信 HTTP 发送器
 ├── events.py          # 事件元数据注册表
 ├── deploy.sh          # tccli 部署脚本
 ├── requirements.txt   # Python 依赖

@@ -17,6 +17,7 @@ DINGTALK_SECRET="${DINGTALK_SECRET:-YOUR_DINGTALK_SECRET}"
 FEISHU_WEBHOOK_URL="${FEISHU_WEBHOOK_URL:-https://open.feishu.cn/open-apis/bot/v2/hook/YOUR_FEISHU_HOOK}"
 FEISHU_SECRET="${FEISHU_SECRET:-YOUR_FEISHU_SECRET}"
 ALLOWED_IPS="${ALLOWED_IPS:-}"  # 逗号分隔的IP白名单，支持CIDR，例如: "1.2.3.4,10.0.0.0/8"
+WECOM_WEBHOOK_URL="${WECOM_WEBHOOK_URL:-https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=YOUR_WECOM_KEY}"
 
 echo "=== 部署 coolify-webhook-relay 到腾讯云 SCF ==="
 echo "函数名: ${FUNCTION_NAME}"
@@ -68,6 +69,7 @@ ENV_VARS=$(cat <<EOF
         {"Key": "DINGTALK_SECRET", "Value": "${DINGTALK_SECRET}"},
         {"Key": "FEISHU_WEBHOOK_URL", "Value": "${FEISHU_WEBHOOK_URL}"},
         {"Key": "FEISHU_SECRET", "Value": "${FEISHU_SECRET}"},
+        {"Key": "WECOM_WEBHOOK_URL", "Value": "${WECOM_WEBHOOK_URL}"},
         {"Key": "ALLOWED_IPS", "Value": "${ALLOWED_IPS}"}
     ]
 }
@@ -146,3 +148,8 @@ echo "=== IP 白名单 ==="
 echo "Coolify 服务器出口 IP 需添加到 ALLOWED_IPS 环境变量"
 echo "支持精确 IP 和 CIDR: \"1.2.3.4,10.0.0.0/8\""
 echo "若 Coolify 服务器 IP 变更，需同步更新白名单"
+echo ""
+echo "=== 企业微信配置 ==="
+echo "1. 在企业微信群中添加机器人"
+echo "2. 复制 Webhook URL (含 key 参数)"
+echo "3. 设置为 WECOM_WEBHOOK_URL 环境变量"

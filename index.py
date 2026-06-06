@@ -7,8 +7,9 @@ import json
 import logging
 import os
 
-from formatter import format_dingtalk, format_feishu
+from formatter import format_dingtalk, format_feishu, format_wecom
 from sender import send_dingtalk, send_feishu
+from sender_wecom import send_wecom
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -147,20 +148,27 @@ def main_handler(event: dict, context: dict) -> dict:
     # 4. 格式化消息
     dingtalk_msg = format_dingtalk(payload)
     feishu_msg = format_feishu(payload)
+    wecom_msg = format_wecom(payload)
 
     # 5. 发送消息（独立错误处理，互不影响）
     dingtalk_result = send_dingtalk(dingtalk_msg)
     feishu_result = send_feishu(feishu_msg)
+    wecom_result = send_wecom(wecom_msg)
 
     # 6. 返回结果（始终 200，避免 Coolify 重试）
-    both_failed = not dingtalk_result["success"] and not feishu_result["success"]
-    if both_failed:
-        logger.error("钉钉和飞书均发送失败")
+    all_failed = (
+        not dingtalk_result["success"]
+        and not feishu_result["success"]
+        and not wecom_result["success"]
+    )
+    if all_failed:
+        logger.error("钉钉、飞书和企业微信均发送失败")
         return _response(200, {
             "status": "error",
             "event": event_type,
             "dingtalk": dingtalk_result,
             "feishu": feishu_result,
+            "wecom": wecom_result,
         })
 
     return _response(200, {
@@ -168,4 +176,5 @@ def main_handler(event: dict, context: dict) -> dict:
         "event": event_type,
         "dingtalk": dingtalk_result,
         "feishu": feishu_result,
+        "wecom": wecom_result,
     })

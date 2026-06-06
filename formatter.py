@@ -3,6 +3,7 @@
 将 Coolify webhook 事件转换为：
 1. 钉钉 Markdown 消息
 2. 飞书 Interactive Card v1
+3. 企业微信 Markdown 消息
 """
 
 from events import get_event_meta
@@ -239,3 +240,75 @@ def _extract_detail_fields(payload: dict) -> list[tuple[str, str]]:
         label = FIELD_LABELS.get(key, key)
         fields.append((label, value))
     return fields
+
+
+# 企业微信字体颜色映射
+WECOM_COLOR_MAP = {
+    "green": "info",
+    "red": "warning",
+    "orange": "comment",
+    "blue": "comment",
+}
+
+
+def format_wecom(payload: dict) -> dict:
+    """将 Coolify 事件格式化为企业微信 Markdown 消息
+
+    企业微信 markdown 支持有限语法：
+    - 1-6 级标题
+    - 加粗 **bold**
+    - 链接 [文本](url)
+    - 引用 > 引用内容
+    - 字体颜色：<font color="info">绿</font>、<font color="comment">灰</font>、
+                   <font color="warning">橙红</font>
+    """
+    h = _event_header(payload)
+    color = WECOM_COLOR_MAP.get(h["color"], "comment")
+
+    lines = []
+
+    # 标题（二级标题）
+    lines.append(f"## {h['title_text']}")
+    lines.append("")
+
+    # 状态（用字体颜色标记）
+    status_text = "成功" if h["color"] == "green" else "失败"
+    lines.append(f"> **状态**: <font color=\"{color}\">{status_text}</font>")
+    lines.append("")
+
+    # 项目/环境信息
+    if h["project"] or h["environment"]:
+        parts = []
+        if h["project"]:
+            parts.append(f"**项目**: {h['project']}")
+        if h["environment"]:
+            parts.append(f"**环境**: {h['environment']}")
+        lines.append(" | ".join(parts))
+        lines.append("")
+
+    # 消息
+    if h["message"]:
+        lines.append(f"**消息**: {h['message']}")
+        lines.append("")
+
+    # 详情字段
+    if h["detail_fields"]:
+        lines.append("---")
+        lines.append("")
+        for label, value in h["detail_fields"]:
+            value_str = truncate(str(value))
+            lines.append(f"- **{label}**: {value_str}")
+        lines.append("")
+
+    # 链接
+    if h["url"]:
+        lines.append(f"[查看详情]({h['url']})")
+
+    markdown_content = "\n".join(lines)
+
+    return {
+        "msgtype": "markdown",
+        "markdown": {
+            "content": markdown_content,
+        },
+    }
