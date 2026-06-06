@@ -42,6 +42,7 @@ zip -r "${ZIP_FILE}" \
     sign.py \
     formatter.py \
     sender.py \
+    sender_wecom.py \
     events.py \
     -r "${VENDOR_DIR}/" \
     -x "**/__pycache__/*" "**/*.pyc" \

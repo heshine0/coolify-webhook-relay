@@ -1,6 +1,6 @@
 """腾讯云 SCF 入口函数
 
-接收 Coolify webhook HTTP 请求，验证来源 IP，格式化消息并转发到钉钉和飞书。
+接收 Coolify webhook HTTP 请求，验证来源 IP，格式化消息并转发到钉钉、飞书和企业微信。
 """
 
 import json
@@ -97,6 +97,8 @@ def _verify_ip(event: dict) -> tuple[bool, str]:
             continue
 
     return False, client_ip
+
+
 def main_handler(event: dict, context: dict) -> dict:
     """SCF 入口函数
 

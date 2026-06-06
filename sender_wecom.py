@@ -4,7 +4,6 @@
 企业微信 webhook 无需加签，仅通过 URL 中的 key 参数验证身份。
 """
 
-import json
 import logging
 import os
 
