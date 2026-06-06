@@ -1,0 +1,147 @@
+# coolify-webhook-relay
+
+腾讯云 SCF 云函数，接收 [Coolify](https://coolify.io/) webhook 通知，格式化后转发到钉钉和飞书自定义机器人。
+
+## 功能
+
+- **19 种 Coolify 事件全覆盖**：部署、备份、计划任务、Docker 清理、服务器监控、容器、Traefik
+- **双平台推送**：钉钉 Markdown 消息 + 飞书 Interactive Card v1
+- **IP 白名单**：来源 IP 验证，支持精确 IP 和 CIDR 格式
+- **加签安全**：钉钉/飞书 HMAC-SHA256 签名（两套不同算法）
+- **独立容错**：一个平台发送失败不影响另一个，始终返回 200 给 Coolify
+
+## 架构
+
+```
+Coolify → SCF HTTP Trigger → index.py
+                                ├── IP 白名单验证
+                                ├── formatter.py（消息格式化）
+                                │     ├── 钉钉 Markdown
+                                │     └── 飞书 Interactive Card
+                                ├── sign.py（签名）
+                                └── sender.py（HTTP 发送）
+                                      ├── 钉钉机器人
+                                      └── 飞书机器人
+```
+
+## 环境变量
+
+| 变量 | 必填 | 说明 |
+|------|------|------|
+| `DINGTALK_WEBHOOK_URL` | 否 | 钉钉机器人 webhook URL |
+| `DINGTALK_SECRET` | 否 | 钉钉机器人加签密钥 |
+| `FEISHU_WEBHOOK_URL` | 否 | 飞书机器人 webhook URL |
+| `FEISHU_SECRET` | 否 | 飞书机器人加签密钥 |
+| `ALLOWED_IPS` | 否 | 允许的客户端 IP，逗号分隔，支持 CIDR |
+
+> 不为某个平台配置 webhook URL 时，该平台的推送会被跳过。
+
+## 部署
+
+### 前提
+
+1. 安装 [tccli](https://cloud.tencent.com/document/product/440/34011) 并配置凭证
+2. 钉钉/飞书群中创建自定义机器人，获取 webhook URL 和 secret
+
+### 一键部署
+
+```bash
+# 设置环境变量（或修改 deploy.sh 中的默认值）
+export DINGTALK_WEBHOOK_URL="https://oapi.dingtalk.com/robot/send?access_token=xxx"
+export DINGTALK_SECRET="xxx"
+export FEISHU_WEBHOOK_URL="https://open.feishu.cn/open-apis/bot/v2/hook/xxx"
+export FEISHU_SECRET="xxx"
+export ALLOWED_IPS="1.2.3.4,10.0.0.0/8"
+
+# 部署
+bash deploy.sh
+```
+
+### 手动部署
+
+```bash
+# 1. 安装依赖
+pip install -r requirements.txt -t ./vendor -q
+
+# 2. 打包
+zip -r function.zip *.py vendor/ -x "__pycache__/*" "*.pyc"
+
+# 3. 创建云函数
+tccli scf CreateFunction \
+  --FunctionName "coolify-webhook-relay" \
+  --Runtime "Python3.12" \
+  --Handler "index.main_handler" \
+  --Code "{\"ZipFile\": \"$(base64 -w0 function.zip)\"}" \
+  --Timeout 30 \
+  --MemorySize 128 \
+  --Environment '{"Variables":[{"Key":"DINGTALK_WEBHOOK_URL","Value":"..."},...]}'
+
+# 4. 创建 HTTP 触发器
+tccli scf CreateTrigger \
+  --FunctionName "coolify-webhook-relay" \
+  --TriggerName "http-trigger" \
+  --Type "http" \
+  --TriggerDesc '{"AuthType":"NONE","NetConfig":{"EnableIntranet":false,"EnableExtranet":true}}'
+```
+
+## Coolify 配置
+
+在 Coolify 中，将 SCF HTTP 触发器的 URL 配置为 webhook：
+
+- **URL**: `https://<scf-trigger-url>`
+- **Method**: POST
+- **Content-Type**: application/json
+
+## 事件映射
+
+| 事件键 | 中文名 | 颜色 |
+|--------|--------|------|
+| `deployment_success` | 部署成功 | 绿 |
+| `deployment_failed` | 部署失败 | 红 |
+| `status_changed` | 状态变更 | 橙 |
+| `backup_success` | 备份成功 | 绿 |
+| `backup_failed` | 备份失败 | 红 |
+| `backup_success_with_s3_warning` | 备份成功(S3警告) | 橙 |
+| `task_success` | 任务成功 | 绿 |
+| `task_failed` | 任务失败 | 红 |
+| `docker_cleanup_success` | Docker清理成功 | 绿 |
+| `docker_cleanup_failed` | Docker清理失败 | 红 |
+| `server_reachable` | 服务器可达 | 绿 |
+| `server_unreachable` | 服务器不可达 | 红 |
+| `high_disk_usage` | 磁盘使用率高 | 橙 |
+| `server_patch_check` | 服务器补丁检查 | 蓝 |
+| `server_patch_check_error` | 补丁检查失败 | 红 |
+| `traefik_version_outdated` | Traefik版本过旧 | 橙 |
+| `container_stopped` | 容器已停止 | 橙 |
+| `container_restarted` | 容器已重启 | 绿 |
+| `test` | 测试通知 | 蓝 |
+
+> 未知事件使用通用模板展示所有原始字段。
+
+## 签名算法说明
+
+钉钉和飞书的 HMAC 签名算法完全不同：
+
+| | 钉钉 | 飞书 |
+|------|------|------|
+| 时间戳精度 | 毫秒 | 秒 |
+| HMAC Key | `secret` | `timestamp\nsecret` |
+| HMAC Data | `timestamp\nsecret` | 空字符串 |
+| 输出编码 | Base64 → URLencode | Base64 |
+| 签名位置 | URL 查询参数 | 请求体 JSON |
+
+详见 `sign.py`。
+
+## 文件结构
+
+```
+coolify-webhook-relay/
+├── index.py           # SCF 入口 + IP 白名单验证
+├── sign.py            # 钉钉/飞书签名算法
+├── formatter.py       # 事件消息格式化
+├── sender.py          # HTTP 发送器
+├── events.py          # 事件元数据注册表
+├── deploy.sh          # tccli 部署脚本
+├── requirements.txt   # Python 依赖
+└── README.md
+```
