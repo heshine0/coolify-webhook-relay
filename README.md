@@ -6,6 +6,7 @@
 
 - **19 种 Coolify 事件全覆盖**：部署、备份、计划任务、Docker 清理、服务器监控、容器、Traefik
 - **三平台推送**：钉钉 Markdown 消息 + 飞书 Interactive Card v1 + 企业微信 Markdown
+- **智能 IP 识别**：自动从 `x-scf-remote-addr`（SCF 平台头部）获取客户端真实 IP，支持代理场景
 - **IP 白名单**：来源 IP 验证，支持精确 IP 和 CIDR 格式
 - **加签安全**：钉钉/飞书 HMAC-SHA256 签名（企业微信通过 URL key 验证）
 - **独立容错**：一个平台发送失败不影响另一个，始终返回 200 给 Coolify
@@ -14,17 +15,39 @@
 
 ```
 Coolify → SCF HTTP Trigger → index.py
-                                ├── IP 白名单验证
-                                ├── formatter.py（消息格式化）
-                                │     ├── 钉钉 Markdown
-                                │     ├── 飞书 Interactive Card
-                                │     └── 企业微信 Markdown
-                                ├── sign.py（签名）
-                                └── sender.py / sender_wecom.py（HTTP 发送）
-                                      ├── 钉钉机器人
-                                      ├── 飞书机器人
-                                      └── 企业微信机器人
+                               ├── 获取客户端 IP
+                               │     └── 优先级: x-scf-remote-addr (最高)
+                               │                 → X-Forwarded-For
+                               │                 → X-Real-IP
+                               │                 → requestContext.*
+                               ├── IP 白名单验证（可选）
+                               ├── formatter.py（消息格式化）
+                               │     ├── 钉钉 Markdown
+                               │     ├── 飞书 Interactive Card
+                               │     └── 企业微信 Markdown
+                               ├── sign.py（签名）
+                               │     ├── 钉钉: HMAC-SHA256(timestamp+"\n"+secret)
+                               │     └── 飞书: HMAC-SHA256(timestamp+"\n"+secret, "")
+                               └── sender.py / sender_wecom.py（HTTP 发送）
+                                     ├── 钉钉机器人
+                                     ├── 飞书机器人
+                                     └── 企业微信机器人
 ```
+
+## 客户端 IP 获取机制
+
+腾讯云 SCF 通过 HTTP 触发器接收请求时，客户端真实 IP 的获取优先级如下：
+
+| 优先级 | 来源 | 说明 |
+|--------|------|------|
+| 0 | `x-scf-remote-addr` | SCF 平台自动添加，**最可靠，无法伪造** |
+| 1 | `X-Forwarded-For` | 经过 CDN/代理时，取第一个 IP |
+| 2 | `X-Real-IP` | Nginx 等反向代理设置 |
+| 3 | `requestContext.http.sourceIp` | SCF HTTP 触发器（新版本） |
+| 4 | `requestContext.sourceIp` | 旧版 API 网关 |
+| 5 | `requestContext.identity.sourceIp` | API 网关身份标识 |
+
+> **推荐配置**：保持 `ALLOWED_IPS` 为空（允许所有 IP），因为 `x-scf-remote-addr` 是平台级安全头部，客户端无法伪造。
 
 ## 环境变量
 

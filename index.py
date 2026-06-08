@@ -30,28 +30,63 @@ def _get_client_ip(event: dict) -> str:
     """从 SCF 事件中提取客户端真实 IP
 
     优先级:
+    0. x-scf-remote-addr（SCF 平台设置，最可靠）⭐ 新增
     1. X-Forwarded-For 第一个 IP（经过 CDN/代理时）
     2. X-Real-IP
-    3. requestContext.sourceIp（SCF 直接填充）
+    3. requestContext.http.sourceIp（SCF HTTP 触发器）
+    4. requestContext.sourceIp（旧版 API 网关）
+    5. requestContext.identity.sourceIp（API 网关）
     """
     headers = event.get("headers", {}) or {}
+    request_context = event.get("requestContext", {}) or {}
 
-    # X-Forwarded-For: client, proxy1, proxy2
+    # 调试：记录事件结构（脱敏）
+    logger.info(f"Event keys: {list(event.keys())}")
+    logger.info(f"Headers keys: {list(headers.keys())}")
+    logger.info(f"RequestContext keys: {list(request_context.keys())}")
+
+    # 0. x-scf-remote-addr（SCF 平台自动添加，最可靠）
+    scf_remote_addr = headers.get("X-Scf-Remote-Addr") or headers.get("x-scf-remote-addr", "")
+    if scf_remote_addr:
+        logger.info(f"从 x-scf-remote-addr 获取 IP: {scf_remote_addr.strip()}")
+        return scf_remote_addr.strip()
+
+    # 1. X-Forwarded-For: client, proxy1, proxy2
     xff = headers.get("X-Forwarded-For") or headers.get("x-forwarded-for", "")
     if xff:
-        return xff.split(",")[0].strip()
+        client_ip = xff.split(",")[0].strip()
+        logger.info(f"从 X-Forwarded-For 获取 IP: {client_ip}")
+        return client_ip
 
-    # X-Real-IP
+    # 2. X-Real-IP
     real_ip = headers.get("X-Real-IP") or headers.get("x-real-ip", "")
     if real_ip:
+        logger.info(f"从 X-Real-IP 获取 IP: {real_ip.strip()}")
         return real_ip.strip()
 
-    # SCF requestContext
-    request_context = event.get("requestContext", {}) or {}
+    # 3. SCF HTTP 触发器：requestContext.http.sourceIp
+    http_context = request_context.get("http", {})
+    if http_context and isinstance(http_context, dict):
+        source_ip = http_context.get("sourceIp", "")
+        if source_ip:
+            logger.info(f"从 requestContext.http.sourceIp 获取 IP: {source_ip}")
+            return source_ip.strip()
+
+    # 4. 旧版 API 网关：requestContext.sourceIp
     source_ip = request_context.get("sourceIp", "")
     if source_ip:
+        logger.info(f"从 requestContext.sourceIp 获取 IP: {source_ip}")
         return source_ip.strip()
 
+    # 5. API 网关身份：requestContext.identity.sourceIp
+    identity = request_context.get("identity", {})
+    if identity and isinstance(identity, dict):
+        source_ip = identity.get("sourceIp", "")
+        if source_ip:
+            logger.info(f"从 requestContext.identity.sourceIp 获取 IP: {source_ip}")
+            return source_ip.strip()
+
+    logger.warning(f"无法从事件中获取客户端 IP")
     return ""
 
 
